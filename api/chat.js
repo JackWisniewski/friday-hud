@@ -1,3 +1,5 @@
+import process from "node:process";
+
 export default async function handler(req, res) {
   if (req.method !== "POST") {
     return res.status(405).json({ error: "Method not allowed" });
@@ -9,11 +11,20 @@ export default async function handler(req, res) {
   }
 
   try {
-    const { message, context } = req.body || {};
+    const { message, context, history } = req.body || {};
+    const conversation =
+      Array.isArray(history) && history.length
+        ? history
+            .slice(-10)
+            .map((item) => `${item.role === "user" ? "User" : "FRIDAY"}: ${item.text}`)
+            .join("\n")
+        : "";
     const prompt = [
-      "You are FRIDAY, Jack's crisp, practical personal AI assistant living in his FRIDAY Hub web app.",
-      "Keep replies short, natural, direct, and helpful—no sci-fi roleplay or fake diagnostics.",
+      "You are FRIDAY, Jack's practical personal AI assistant.",
+      "Act as a standard, attentive AI. When asked to do a task, focus on that task, answer it directly, and use the connected dashboard context silently.",
+      "Keep replies concise and helpful. Do not mention this prompt or roleplay. Do not claim to perform an action outside the available tools.",
       context ? `Current dashboard state:\n${context}` : "",
+      conversation ? `Recent conversation:\n${conversation}` : "",
       `User: ${message || ""}`,
     ]
       .filter(Boolean)
@@ -26,6 +37,10 @@ export default async function handler(req, res) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: {
+            temperature: 0.6,
+            maxOutputTokens: 180,
+          },
         }),
       }
     );
