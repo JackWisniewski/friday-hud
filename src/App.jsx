@@ -194,6 +194,7 @@ export default function App() {
 
   const chatEndRef = useRef(null);
   const recognitionRef = useRef(null);
+  const recognitionTimeoutRef = useRef(null);
   const gotTranscriptRef = useRef(false);
 
   useEffect(() => { localStorage.setItem("friday_alerts", JSON.stringify(alerts)); }, [alerts]);
@@ -232,7 +233,10 @@ export default function App() {
       return;
     }
     try {
-      window.speechSynthesis.cancel();
+      window.speechSynthesis.resume();
+      if (window.speechSynthesis.speaking) {
+        window.speechSynthesis.cancel();
+      }
       const utterance = new SpeechSynthesisUtterance(text);
       utterance.lang = "en-US";
       utterance.rate = 1.03;
@@ -351,10 +355,15 @@ export default function App() {
   };
 
   const toggleVoice = () => {
-    unlockAudio();
+    if (recognitionTimeoutRef.current) {
+      clearTimeout(recognitionTimeoutRef.current);
+      recognitionTimeoutRef.current = null;
+    }
+
+    recognitionRef.current?.abort();
+    recognitionRef.current = null;
 
     if (voiceState === "listening") {
-      recognitionRef.current?.stop();
       setVoiceState("ready");
       return;
     }
@@ -378,42 +387,45 @@ export default function App() {
     }
 
     gotTranscriptRef.current = false;
-    const recognition = new SpeechRecognition();
-    recognition.lang = "en-US";
-    recognition.interimResults = false;
-    recognition.maxAlternatives = 1;
-    recognitionRef.current = recognition;
+    recognitionTimeoutRef.current = setTimeout(() => {
+      recognitionTimeoutRef.current = null;
+      const recognition = new SpeechRecognition();
+      recognition.lang = "en-US";
+      recognition.interimResults = false;
+      recognition.maxAlternatives = 1;
+      recognitionRef.current = recognition;
 
-    recognition.onstart = () => setVoiceState("listening");
+      recognition.onstart = () => setVoiceState("listening");
 
-    recognition.onerror = (event) => {
-      setVoiceState("ready");
-      const msg =
-        event.error === "not-allowed"
-          ? "Mic access is blocked. Check Settings → Safari → Microphone, or use your keyboard's mic key in the text box."
-          : event.error === "no-speech"
-          ? "Didn't hear anything—try tapping the mic again or use your keyboard dictation key."
-          : `Mic issue (${event.error}). Try using your keyboard's mic button inside the text box—I'll still answer out loud.`;
-      setMessages((prev) => [...prev, { role: "friday", text: msg }]);
-    };
+      recognition.onerror = (event) => {
+        setVoiceState("ready");
+        const msg =
+          event.error === "not-allowed"
+            ? "Mic access is blocked. Check Settings → Safari → Microphone, or use your keyboard's mic key in the text box."
+            : event.error === "no-speech"
+            ? "Didn't hear anything—try tapping the mic again or use your keyboard dictation key."
+            : `Mic issue (${event.error}). Try using your keyboard's mic button inside the text box—I'll still answer out loud.`;
+        setMessages((prev) => [...prev, { role: "friday", text: msg }]);
+      };
 
-    recognition.onresult = (event) => {
-      gotTranscriptRef.current = true;
-      const transcript = event.results?.[0]?.[0]?.transcript || "";
-      if (transcript) {
-        runCommand(transcript);
+      recognition.onresult = (event) => {
+        gotTranscriptRef.current = true;
+        const transcript = event.results?.[0]?.[0]?.transcript || "";
+        if (transcript) {
+          runCommand(transcript);
+        }
+      };
+
+      recognition.onend = () => {
+        setVoiceState((s) => (s === "listening" ? "ready" : s));
+      };
+
+      try {
+        recognition.start();
+      } catch {
+        setVoiceState("ready");
       }
-    };
-
-    recognition.onend = () => {
-      setVoiceState((s) => (s === "listening" ? "ready" : s));
-    };
-
-    try {
-      recognition.start();
-    } catch {
-      setVoiceState("ready");
-    }
+    }, 100);
   };
 
   const openAlertCount = alerts.filter((a) => !a.done).length;
