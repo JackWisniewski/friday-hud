@@ -361,7 +361,6 @@ export default function App() {
     }
 
     recognitionRef.current?.abort();
-    recognitionRef.current = null;
 
     if (voiceState === "listening") {
       setVoiceState("ready");
@@ -398,6 +397,7 @@ export default function App() {
       recognition.onstart = () => setVoiceState("listening");
 
       recognition.onerror = (event) => {
+        if (event.error === "aborted") return;
         setVoiceState("ready");
         const msg =
           event.error === "not-allowed"
@@ -417,6 +417,9 @@ export default function App() {
       };
 
       recognition.onend = () => {
+        if (recognitionRef.current === recognition) {
+          recognitionRef.current = null;
+        }
         setVoiceState((s) => (s === "listening" ? "ready" : s));
       };
 
