@@ -16,6 +16,8 @@ import {
   Clock,
   ChevronDown,
   ChevronUp,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 
 const INITIAL_ALERTS = [
@@ -83,7 +85,10 @@ function HudCard({ children, className = "" }) {
 }
 
 function VoiceCore({ voiceState, onClick }) {
-  const active = voiceState === "listening" || voiceState === "thinking";
+  const active =
+    voiceState === "listening" ||
+    voiceState === "thinking" ||
+    voiceState === "speaking";
   return (
     <button
       onClick={onClick}
@@ -93,7 +98,7 @@ function VoiceCore({ voiceState, onClick }) {
       <svg
         viewBox="0 0 100 100"
         className={`absolute inset-0 h-full w-full ${
-          voiceState === "thinking" ? "animate-spin-fast" : "animate-spin-slow"
+          active ? "animate-spin-fast" : "animate-spin-slow"
         }`}
       >
         <circle
@@ -128,6 +133,8 @@ function VoiceCore({ voiceState, onClick }) {
         className={`flex h-9 w-9 items-center justify-center rounded-full border border-amber-300/80 transition ${
           voiceState === "listening"
             ? "bg-amber-400 text-black shadow-[0_0_28px_rgba(245,158,11,0.95)] scale-105"
+            : voiceState === "speaking"
+            ? "bg-amber-300 text-black shadow-[0_0_26px_rgba(251,191,36,0.9)]"
             : voiceState === "thinking"
             ? "bg-amber-500/40 text-amber-100 shadow-[0_0_22px_rgba(251,191,36,0.75)]"
             : "bg-amber-500/15 text-amber-300 shadow-[0_0_16px_rgba(245,158,11,0.4)] group-hover:bg-amber-500/25"
@@ -177,23 +184,25 @@ export default function App() {
   const [messages, setMessages] = useState([
     {
       role: "friday",
-      text: "Hey Jack. FRIDAY is live with Gemini connected and auto-save on. Ask me anything, tap the amber ring to speak, or type 'Add task: ...'.",
+      text: "Hey Jack. FRIDAY is live with Gemini connected, auto-save on, and voice replies ready.",
     },
   ]);
   const [input, setInput] = useState("");
   const [voiceState, setVoiceState] = useState("ready");
+  const [voiceReplies, setVoiceReplies] = useState(() => loadSaved("friday_voice_on", true));
   const [copiedId, setCopiedId] = useState(null);
 
   const chatEndRef = useRef(null);
   const recognitionRef = useRef(null);
+  const gotTranscriptRef = useRef(false);
 
-  // Auto-save state to device storage
   useEffect(() => { localStorage.setItem("friday_alerts", JSON.stringify(alerts)); }, [alerts]);
   useEffect(() => { localStorage.setItem("friday_aws", JSON.stringify(awsSessions)); }, [awsSessions]);
   useEffect(() => { localStorage.setItem("friday_whoop", JSON.stringify(whoopChecked)); }, [whoopChecked]);
   useEffect(() => { localStorage.setItem("friday_gym", JSON.stringify(gymDone)); }, [gymDone]);
   useEffect(() => { localStorage.setItem("friday_duo", JSON.stringify(duolingoStreak)); }, [duolingoStreak]);
   useEffect(() => { localStorage.setItem("friday_tasks", JSON.stringify(tasks)); }, [tasks]);
+  useEffect(() => { localStorage.setItem("friday_voice_on", JSON.stringify(voiceReplies)); }, [voiceReplies]);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 1000);
@@ -217,6 +226,41 @@ export default function App() {
     month: "short",
     day: "numeric",
   });
+
+  const speakText = (text) => {
+    if (!voiceReplies || typeof window === "undefined" || !("speechSynthesis" in window)) {
+      return;
+    }
+    try {
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = "en-US";
+      utterance.rate = 1.03;
+      utterance.pitch = 1.0;
+
+      const voices = window.speechSynthesis.getVoices();
+      const preferred =
+        voices.find((v) => /Samantha|Karen|Serena|Moira|Google US English/i.test(v.name)) ||
+        voices.find((v) => v.lang.startsWith("en"));
+      if (preferred) utterance.voice = preferred;
+
+      utterance.onstart = () => setVoiceState("speaking");
+      utterance.onend = () => setVoiceState("ready");
+      utterance.onerror = () => setVoiceState("ready");
+      window.speechSynthesis.speak(utterance);
+    } catch {
+      setVoiceState("ready");
+    }
+  };
+
+  // Unlock iOS audio on user gesture
+  const unlockAudio = () => {
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+      const silent = new SpeechSynthesisUtterance("");
+      window.speechSynthesis.speak(silent);
+    }
+  };
 
   const handleCopy = (text, id) => {
     navigator.clipboard.writeText(text);
@@ -265,25 +309,27 @@ export default function App() {
     setInput("");
     const lower = query.toLowerCase();
 
-    // Instant local task add
     if (lower.startsWith("add task:") || lower.startsWith("add:")) {
       const taskText = query.split(":").slice(1).join(":").trim();
       if (taskText) {
         addTask(taskText);
-        setMessages((prev) => [...prev, { role: "friday", text: `Added "${taskText}" to your task list.` }]);
+        const reply = `Added "${taskText}" to your task list.`;
+        setMessages((prev) => [...prev, { role: "friday", text: reply }]);
+        speakText(reply);
       } else {
-        setMessages((prev) => [...prev, { role: "friday", text: "Tell me what to add after the colon, like: Add task: Call dentist" }]);
+        const reply = "Tell me what to add after the colon, like: Add task: Call dentist";
+        setMessages((prev) => [...prev, { role: "friday", text: reply }]);
+        speakText(reply);
       }
       return;
     }
 
-    // Instant WHOOP draft with copy button
     if (lower === "draft whoop reply") {
       setMessages((prev) => [...prev, { role: "friday", text: WHOOP_DRAFT, copyText: WHOOP_DRAFT }]);
+      speakText("Here's your WHOOP reply draft. Tap the copy button whenever you're ready.");
       return;
     }
 
-    // Live Gemini backend call
     setVoiceState("thinking");
     try {
       const res = await fetch("/api/chat", {
@@ -296,22 +342,25 @@ export default function App() {
         throw new Error(data.error || "API request failed");
       }
       setMessages((prev) => [...prev, { role: "friday", text: data.reply }]);
+      speakText(data.reply);
     } catch (err) {
-      setMessages((prev) => [
-        ...prev,
-        {
-          role: "friday",
-          text: `Couldn't reach Gemini right now (${err.message}). Make sure GEMINI_API_KEY is saved in Vercel and redeployed.`,
-        },
-      ]);
-    } finally {
+      const reply = `Couldn't reach Gemini right now (${err.message}).`;
+      setMessages((prev) => [...prev, { role: "friday", text: reply }]);
       setVoiceState("ready");
     }
   };
 
   const toggleVoice = () => {
+    unlockAudio();
+
     if (voiceState === "listening") {
       recognitionRef.current?.stop();
+      setVoiceState("ready");
+      return;
+    }
+
+    if (voiceState === "speaking") {
+      window.speechSynthesis?.cancel();
       setVoiceState("ready");
       return;
     }
@@ -322,26 +371,49 @@ export default function App() {
         ...prev,
         {
           role: "friday",
-          text: "Your browser doesn't support live voice capture here. Open the HTTPS Vercel link on Chrome or your phone to use the mic.",
+          text: "Live mic capture isn't supported in this webview. Tap the text box and use your phone keyboard's mic button instead—I'll still speak back out loud.",
         },
       ]);
       return;
     }
 
+    gotTranscriptRef.current = false;
     const recognition = new SpeechRecognition();
     recognition.lang = "en-US";
     recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
     recognitionRef.current = recognition;
 
     recognition.onstart = () => setVoiceState("listening");
-    recognition.onerror = () => setVoiceState("ready");
-    recognition.onend = () => setVoiceState((s) => (s === "listening" ? "ready" : s));
-    recognition.onresult = (event) => {
-      const transcript = event.results[0][0].transcript;
-      runCommand(transcript);
+
+    recognition.onerror = (event) => {
+      setVoiceState("ready");
+      const msg =
+        event.error === "not-allowed"
+          ? "Mic access is blocked. Check Settings → Safari → Microphone, or use your keyboard's mic key in the text box."
+          : event.error === "no-speech"
+          ? "Didn't hear anything—try tapping the mic again or use your keyboard dictation key."
+          : `Mic issue (${event.error}). Try using your keyboard's mic button inside the text box—I'll still answer out loud.`;
+      setMessages((prev) => [...prev, { role: "friday", text: msg }]);
     };
 
-    recognition.start();
+    recognition.onresult = (event) => {
+      gotTranscriptRef.current = true;
+      const transcript = event.results?.[0]?.[0]?.transcript || "";
+      if (transcript) {
+        runCommand(transcript);
+      }
+    };
+
+    recognition.onend = () => {
+      setVoiceState((s) => (s === "listening" ? "ready" : s));
+    };
+
+    try {
+      recognition.start();
+    } catch {
+      setVoiceState("ready");
+    }
   };
 
   const openAlertCount = alerts.filter((a) => !a.done).length;
@@ -368,8 +440,26 @@ export default function App() {
               </div>
             </div>
 
-            <div className="flex items-center gap-4">
+            <div className="flex items-center gap-3">
               <Waveform active={voiceState !== "ready"} />
+              <button
+                onClick={() => {
+                  if (voiceReplies) window.speechSynthesis?.cancel();
+                  setVoiceReplies((v) => !v);
+                }}
+                className={`rounded-lg border p-2 transition ${
+                  voiceReplies
+                    ? "border-amber-500/40 bg-amber-500/15 text-amber-300"
+                    : "border-zinc-700 bg-black/40 text-zinc-500"
+                }`}
+                title={voiceReplies ? "Mute voice replies" : "Unmute voice replies"}
+              >
+                {voiceReplies ? (
+                  <Volume2 className="h-4 w-4" />
+                ) : (
+                  <VolumeX className="h-4 w-4" />
+                )}
+              </button>
               <div className="text-right">
                 <div className="font-hud flex items-center justify-end gap-1.5 text-sm tracking-wider text-amber-300">
                   <Clock className="h-3.5 w-3.5 text-amber-400" />
@@ -383,6 +473,8 @@ export default function App() {
                 className={`font-mono-hud rounded border px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.2em] ${
                   voiceState === "listening"
                     ? "border-amber-300 bg-amber-400/20 text-amber-200 shadow-[0_0_14px_rgba(245,158,11,0.45)]"
+                    : voiceState === "speaking"
+                    ? "border-amber-300 bg-amber-500/25 text-amber-100"
                     : voiceState === "thinking"
                     ? "border-amber-400/60 bg-amber-500/15 text-amber-300"
                     : "border-amber-500/35 bg-amber-500/10 text-amber-400"
@@ -656,7 +748,10 @@ export default function App() {
                 ].map((chip) => (
                   <button
                     key={chip}
-                    onClick={() => runCommand(chip)}
+                    onClick={() => {
+                      unlockAudio();
+                      runCommand(chip);
+                    }}
                     className="font-mono-hud rounded border border-amber-500/35 bg-amber-500/10 px-2.5 py-1 text-[10px] uppercase tracking-wider text-amber-300 transition hover:border-amber-400 hover:bg-amber-500/20 hover:shadow-[0_0_12px_rgba(245,158,11,0.25)]"
                   >
                     {chip}
@@ -698,6 +793,7 @@ export default function App() {
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
+                  unlockAudio();
                   runCommand(input);
                 }}
                 className="flex items-center gap-2"
