@@ -391,10 +391,14 @@ export default function App() {
       const recognition = new SpeechRecognition();
       recognition.lang = "en-US";
       recognition.interimResults = false;
+      recognition.continuous = false;
       recognition.maxAlternatives = 1;
       recognitionRef.current = recognition;
 
-      recognition.onstart = () => setVoiceState("listening");
+      recognition.onstart = () => {
+        gotTranscriptRef.current = false;
+        setVoiceState("listening");
+      };
 
       recognition.onerror = (event) => {
         if (event.error === "aborted") return;
@@ -409,10 +413,18 @@ export default function App() {
       };
 
       recognition.onresult = (event) => {
-        gotTranscriptRef.current = true;
-        const transcript = event.results?.[0]?.[0]?.transcript || "";
-        if (transcript) {
-          runCommand(transcript);
+        if (gotTranscriptRef.current) return;
+
+        for (let i = event.resultIndex; i < event.results.length; i += 1) {
+          const result = event.results[i];
+          if (!result?.isFinal) continue;
+
+          const transcript = result[0]?.transcript?.trim() || "";
+          if (transcript) {
+            gotTranscriptRef.current = true;
+            runCommand(transcript);
+          }
+          break;
         }
       };
 
