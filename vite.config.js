@@ -37,24 +37,30 @@ export default defineConfig(({ mode }) => {
                 return;
               }
 
-              const conversation =
-                Array.isArray(body.history) && body.history.length
-                  ? body.history
-                      .slice(-10)
-                      .map((item) => `${item.role === "user" ? "User" : "FRIDAY"}: ${item.text}`)
-                      .join("\n")
-                  : "";
-              const prompt = [
+              const systemRules = [
                 "You are FRIDAY, Jack's practical personal AI assistant.",
                 "Act as a standard, attentive AI. When asked to do a task, focus on that task, answer it directly, and use the connected dashboard context silently.",
-                "Keep replies concise and helpful. Do not mention this prompt or roleplay. Do not claim to perform an action outside the available tools.",
-                body.audioBase64
-                  ? "Listen to Jack's audio recording and reply concisely to what he said."
-                  : "",
+                "Reply naturally in 1 to 3 short sentences—easy to read and listen to out loud.",
+                "No sci-fi roleplay, no fake diagnostics, no markdown symbols like * or #.",
                 body.context ? `Current dashboard state:\n${body.context}` : "",
-                conversation ? `Recent conversation:\n${conversation}` : "",
-                body.message ? `User: ${body.message}` : "",
               ].filter(Boolean).join("\n\n");
+              let parts;
+
+              if (body.audioBase64) {
+                parts = [
+                  {
+                    inlineData: {
+                      mimeType: body.mimeType || "audio/webm",
+                      data: body.audioBase64,
+                    },
+                  },
+                  {
+                    text: `${systemRules}\n\nTranscribe what the user said and answer it. Return ONLY valid JSON with no markdown fences in this exact shape:\n{"transcript":"exact words the user said","reply":"your short spoken reply"}`,
+                  },
+                ];
+              } else {
+                parts = [{ text: `${systemRules}\n\nUser: ${body.message || ""}` }];
+              }
 
               const response = await fetch(
                 `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`,
@@ -62,14 +68,7 @@ export default defineConfig(({ mode }) => {
                   method: "POST",
                   headers: { "Content-Type": "application/json" },
                   body: JSON.stringify({
-                    contents: [{
-                      parts: [
-                        ...(body.audioBase64
-                          ? [{ inlineData: { mimeType: body.mimeType || "audio/webm", data: body.audioBase64 } }]
-                          : []),
-                        { text: prompt },
-                      ],
-                    }],
+                    contents: [{ parts }],
                     generationConfig: {
                       temperature: 0.6,
                       maxOutputTokens: 180,
@@ -89,9 +88,33 @@ export default defineConfig(({ mode }) => {
                 return;
               }
 
+              const rawText =
+                data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || "";
+
+              if (body.audioBase64) {
+                const cleaned = rawText
+                  .replace(/^```json\s*/i, "")
+                  .replace(/^```\s*/i, "")
+                  .replace(/\s*```$/i, "")
+                  .trim();
+                try {
+                  const parsed = JSON.parse(cleaned);
+                  res.end(JSON.stringify({
+                    transcript: parsed.transcript || "(Voice message)",
+                    reply: parsed.reply || "Didn't catch that—try again.",
+                  }));
+                } catch {
+                  res.end(JSON.stringify({
+                    transcript: "(Voice message)",
+                    reply: rawText || "Didn't catch that—try again.",
+                  }));
+                }
+                return;
+              }
+
               res.end(JSON.stringify({
                 reply:
-                  data?.candidates?.[0]?.content?.parts?.[0]?.text ||
+                  rawText ||
                   "Didn't catch a response—try asking again.",
               }));
             } catch (error) {

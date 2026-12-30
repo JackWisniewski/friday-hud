@@ -664,7 +664,6 @@ export default function App() {
         mediaStreamRef.current?.getTracks().forEach((track) => track.stop());
         mediaStreamRef.current = null;
       }
-      setVoiceState("ready");
       return;
     }
 
@@ -692,13 +691,13 @@ export default function App() {
         mediaChunksRef.current = [];
 
         const preferredTypes = [
-          "audio/mp4",
-          "audio/aac",
           "audio/webm;codecs=opus",
           "audio/webm",
+          "audio/mp4",
         ];
         const mimeType = preferredTypes.find((type) => MediaRecorder.isTypeSupported?.(type));
-        const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+        const chosenMimeType = mimeType || "audio/webm";
+        const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
         mediaRecorderRef.current = recorder;
 
         recorder.ondataavailable = (event) => {
@@ -706,7 +705,6 @@ export default function App() {
         };
 
         recorder.onstop = async () => {
-          const recordingType = recorder.mimeType || mediaChunksRef.current[0]?.type || "audio/webm";
           stream.getTracks().forEach((track) => track.stop());
           mediaStreamRef.current = null;
 
@@ -720,7 +718,7 @@ export default function App() {
           }
 
           setVoiceState("thinking");
-          const blob = new Blob(mediaChunksRef.current, { type: recordingType });
+          const blob = new Blob(mediaChunksRef.current, { type: recorder.mimeType || chosenMimeType });
           mediaChunksRef.current = [];
 
           try {
@@ -730,46 +728,50 @@ export default function App() {
             for (let i = 0; i < bytes.length; i += 1) {
               binary += String.fromCharCode(bytes[i]);
             }
-            const audioBase64 = btoa(binary);
+            const audioBase64 = btoa(binary).replace(/^data:.*;base64,/, "");
 
             const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), 15000);
+            const timeoutId = setTimeout(() => controller.abort(), 20000);
             try {
               const res = await fetch("/api/chat", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
                   audioBase64,
-                  mimeType: recordingType,
+                  mimeType: blob.type || chosenMimeType,
                   context: buildContext(),
-                  history: messages.slice(-10),
                 }),
                 signal: controller.signal,
               });
               const data = await res.json().catch(() => ({}));
-              if (!res.ok) throw new Error(data.error || `API request failed (${res.status})`);
-              if (!data.reply) throw new Error("Gemini returned an empty response");
-
-              setMessages((prev) => [...prev, { role: "friday", text: data.reply }]);
-              if (voiceReplies && typeof window !== "undefined" && "speechSynthesis" in window) {
-                speakText(data.reply);
-              } else {
-                setVoiceState("ready");
+              if (!res.ok) {
+                throw new Error(data.error || `API request failed (${res.status})`);
               }
+
+              const transcript = data.transcript || "(Voice message)";
+              const reply = data.reply;
+              if (!reply) throw new Error("Gemini returned an empty response");
+
+              setMessages((prev) => [
+                ...prev,
+                { role: "user", text: transcript },
+                { role: "friday", text: reply },
+              ]);
+              speakText(reply);
             } catch (err) {
-              const reply =
+              const message =
                 err.name === "AbortError"
-                  ? "The voice request took too long. Try again."
-                  : `Couldn't reach Gemini right now (${err.message}).`;
-              setMessages((prev) => [...prev, { role: "friday", text: reply }]);
+                  ? "The voice request timed out."
+                  : err.message || "Unknown voice request error.";
+              setMessages((prev) => [...prev, { role: "friday", text: message }]);
               setVoiceState("ready");
             } finally {
               clearTimeout(timeoutId);
             }
-          } catch {
+          } catch (err) {
             setMessages((prev) => [
               ...prev,
-              { role: "friday", text: "Couldn't process that recording. Try again." },
+              { role: "friday", text: err.message || "Couldn't process that recording." },
             ]);
             setVoiceState("ready");
           }
