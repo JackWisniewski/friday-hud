@@ -22,7 +22,7 @@ const INITIAL_ALERTS = [
   {
     id: "whoop-support",
     title: "WHOOP Support reply still open",
-    tag: "Action Needed",
+    tag: "ACTION NEEDED",
     summary:
       "Support asked your preferred tier on Dec 29 right before your $216.41 WHOOP One order went through. Confirm One and ask to close out the $259.91 retry.",
     done: false,
@@ -30,7 +30,7 @@ const INITIAL_ALERTS = [
   {
     id: "mt-bank",
     title: "M&T Bank alert ($259.91 flagged)",
-    tag: "Banking",
+    tag: "BANKING",
     summary:
       "Flagged charge reported Dec 25-27. Double-check your M&T statement once WHOOP confirms the duplicate retry is cleared.",
     done: false,
@@ -38,7 +38,7 @@ const INITIAL_ALERTS = [
   {
     id: "career",
     title: "Career & networking updates",
-    tag: "Career",
+    tag: "CAREER",
     summary:
       "1 new LinkedIn profile view, Handshake 2027 job/internship prep reminder, and Investigative Analyst job insights.",
     done: false,
@@ -49,7 +49,7 @@ const INITIAL_TASKS = [
   { id: 1, text: "Reply to WHOOP Support on tier", done: false },
   { id: 2, text: "Organize Gmail labels (Banking, Orders, Career, Learning)", done: false },
   { id: 3, text: "Complete weekly AWS security check-in", done: false },
-  { id: 4, text: "Get FRIDAY Hub deployed to phone", done: false },
+  { id: 4, text: "Add FRIDAY Hub to phone Home Screen", done: false },
 ];
 
 const WHOOP_DRAFT = `Hi Áine,
@@ -58,6 +58,98 @@ Thanks for following up. I went ahead and completed the WHOOP One order ($216.41
 
 Thanks,
 Jack`;
+
+function HudCard({ children, className = "" }) {
+  return (
+    <div
+      className={`relative rounded-xl border border-amber-500/25 bg-[#0b0f17]/80 backdrop-blur-md shadow-[0_0_25px_rgba(245,158,11,0.06)] ${className}`}
+    >
+      <span className="pointer-events-none absolute left-0 top-0 h-3 w-3 rounded-tl-xl border-l-2 border-t-2 border-amber-400/90" />
+      <span className="pointer-events-none absolute right-0 top-0 h-3 w-3 rounded-tr-xl border-r-2 border-t-2 border-amber-400/90" />
+      <span className="pointer-events-none absolute bottom-0 left-0 h-3 w-3 rounded-bl-xl border-b-2 border-l-2 border-amber-400/90" />
+      <span className="pointer-events-none absolute bottom-0 right-0 h-3 w-3 rounded-br-xl border-b-2 border-r-2 border-amber-400/90" />
+      {children}
+    </div>
+  );
+}
+
+function VoiceCore({ voiceState, onClick }) {
+  const active = voiceState === "listening" || voiceState === "thinking";
+  return (
+    <button
+      onClick={onClick}
+      title="Tap to talk to FRIDAY"
+      className="group relative flex h-16 w-16 shrink-0 items-center justify-center focus:outline-none"
+    >
+      <svg
+        viewBox="0 0 100 100"
+        className={`absolute inset-0 h-full w-full ${
+          voiceState === "thinking" ? "animate-spin-fast" : "animate-spin-slow"
+        }`}
+      >
+        <circle
+          cx="50"
+          cy="50"
+          r="46"
+          fill="none"
+          stroke="#f59e0b"
+          strokeOpacity="0.45"
+          strokeWidth="1.5"
+          strokeDasharray="18 8 6 8"
+        />
+      </svg>
+      <svg
+        viewBox="0 0 100 100"
+        className={`absolute inset-1.5 h-[calc(100%-12px)] w-[calc(100%-12px)] ${
+          active ? "animate-spin-fast" : "animate-spin-rev"
+        }`}
+      >
+        <circle
+          cx="50"
+          cy="50"
+          r="44"
+          fill="none"
+          stroke="#fbbf24"
+          strokeOpacity="0.7"
+          strokeWidth="2"
+          strokeDasharray="30 14"
+        />
+      </svg>
+      <div
+        className={`flex h-9 w-9 items-center justify-center rounded-full border border-amber-300/80 transition ${
+          voiceState === "listening"
+            ? "bg-amber-400 text-black shadow-[0_0_28px_rgba(245,158,11,0.95)] scale-105"
+            : voiceState === "thinking"
+            ? "bg-amber-500/40 text-amber-100 shadow-[0_0_22px_rgba(251,191,36,0.75)]"
+            : "bg-amber-500/15 text-amber-300 shadow-[0_0_16px_rgba(245,158,11,0.4)] group-hover:bg-amber-500/25"
+        }`}
+      >
+        {voiceState === "listening" ? (
+          <MicOff className="h-4 w-4" />
+        ) : (
+          <Mic className="h-4 w-4" />
+        )}
+      </div>
+    </button>
+  );
+}
+
+function Waveform({ active }) {
+  const bars = [0, 0.15, 0.3, 0.1, 0.25, 0.05, 0.2];
+  return (
+    <div className="hidden items-end gap-1 sm:flex h-6">
+      {bars.map((delay, i) => (
+        <span
+          key={i}
+          className={`w-1 rounded-full transition-all ${
+            active ? "h-5 bg-amber-400 animate-wave" : "h-1.5 bg-amber-500/30"
+          }`}
+          style={active ? { animationDelay: `${delay}s` } : undefined}
+        />
+      ))}
+    </div>
+  );
+}
 
 export default function App() {
   const [now, setNow] = useState(new Date());
@@ -76,11 +168,11 @@ export default function App() {
   const [messages, setMessages] = useState([
     {
       role: "friday",
-      text: "Hey Jack. FRIDAY is live. Ask what's on your plate, draft your WHOOP reply, or type 'Add task: ...' to update your list.",
+      text: "Hey Jack. FRIDAY is online. Tap the amber ring to speak, ask what's on your plate, draft your WHOOP reply, or type 'Add task: ...'.",
     },
   ]);
   const [input, setInput] = useState("");
-  const [voiceState, setVoiceState] = useState("ready"); // ready | listening | thinking
+  const [voiceState, setVoiceState] = useState("ready");
   const [copiedId, setCopiedId] = useState(null);
 
   const chatEndRef = useRef(null);
@@ -163,18 +255,18 @@ export default function App() {
       } else if (lower.includes("plate") || lower.includes("status") || lower.includes("today")) {
         const openTasks = tasks.filter((t) => !t.done).length;
         const openAlerts = alerts.filter((a) => !a.done).length;
-        reply = `You've got ${openAlerts} open inbox alerts and ${openTasks} open tasks. Biggest one is replying to WHOOP Support so the $259.91 retry gets closed out.`;
+        reply = `You've got ${openAlerts} open inbox alerts and ${openTasks} open tasks. Top item is replying to WHOOP Support so the $259.91 retry gets closed out.`;
       } else if (lower.includes("aws") || lower.includes("study")) {
         reply =
-          "Quick AWS security plan for this week:\n1. Review IAM least-privilege policies (20 min)\n2. Walk through CloudTrail + GuardDuty basics (25 min)\n3. Log one session in your tracker above.";
+          "Quick AWS security plan for this week:\n1. Review IAM least-privilege policies (20 min)\n2. Walk through CloudTrail + GuardDuty basics (25 min)\n3. Log a session in your tracker.";
       } else {
         reply =
-          "I'm running in local mode right now. Next step is connecting the Gemini API backend so I can answer anything live—for now try 'What's on my plate?', 'Draft WHOOP reply', 'AWS study plan', or 'Add task: ...'.";
+          "Running in local mode right now. Next step is connecting the Gemini API backend so I can answer anything live—for now try 'What's on my plate?', 'Draft WHOOP reply', 'AWS study plan', or 'Add task: ...'.";
       }
 
       setMessages((prev) => [...prev, { role: "friday", text: reply, copyText }]);
       setVoiceState("ready");
-    }, 350);
+    }, 380);
   };
 
   const toggleVoice = () => {
@@ -190,7 +282,7 @@ export default function App() {
         ...prev,
         {
           role: "friday",
-          text: "Your browser doesn't support live voice capture here. Open the deployed HTTPS Vercel link on your phone or Chrome to use the mic.",
+          text: "Your browser doesn't support live voice capture here. Open the HTTPS Vercel link on Chrome or your phone to use the mic.",
         },
       ]);
       return;
@@ -216,59 +308,70 @@ export default function App() {
   const openTaskCount = tasks.filter((t) => !t.done).length;
 
   return (
-    <div className="min-h-screen bg-[#0a0c10] text-amber-50 font-sans selection:bg-amber-500/30">
-      {/* Subtle amber ambient glow */}
-      <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(circle_at_top,rgba(245,158,11,0.09),transparent_50%)]" />
+    <div className="relative min-h-screen overflow-x-hidden bg-[#05070b] text-amber-50 selection:bg-amber-500/30">
+      {/* Blueprint grid + radial glow + scanlines */}
+      <div className="hud-grid pointer-events-none fixed inset-0" />
+      <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(circle_at_50%_0%,rgba(245,158,11,0.16),transparent_48%)]" />
+      <div className="hud-scanlines pointer-events-none fixed inset-0" />
 
       <div className="relative mx-auto max-w-5xl px-4 py-5 sm:px-6">
-        {/* Top Bar */}
-        <header className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/20 bg-[#11151d]/90 px-4 py-3 backdrop-blur">
-          <div className="flex items-center gap-3">
-            <div
-              className={`relative flex h-10 w-10 items-center justify-center rounded-full border-2 ${
-                voiceState === "listening"
-                  ? "border-amber-400 shadow-[0_0_20px_rgba(245,158,11,0.7)] animate-pulse"
-                  : voiceState === "thinking"
-                  ? "border-amber-300/80 animate-spin"
-                  : "border-amber-500/60"
-              }`}
-            >
-              <div className="h-3 w-3 rounded-full bg-amber-400" />
+        {/* Top Bar with Holographic Voice Core */}
+        <HudCard className="mb-5 px-4 py-3 sm:px-5">
+          <header className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-4">
+              <VoiceCore voiceState={voiceState} onClick={toggleVoice} />
+              <div>
+                <h1 className="font-hud text-xl font-bold tracking-[0.2em] text-amber-400 drop-shadow-[0_0_12px_rgba(245,158,11,0.45)]">
+                  FRIDAY
+                </h1>
+                <p className="font-mono-hud text-[11px] uppercase tracking-[0.18em] text-amber-200/55">
+                  Personal Hub • West Seneca, NY
+                </p>
+              </div>
             </div>
-            <div>
-              <h1 className="text-lg font-semibold tracking-wider text-amber-400">
-                FRIDAY HUB
-              </h1>
-              <p className="text-xs text-zinc-400">West Seneca, NY</p>
-            </div>
-          </div>
 
-          <div className="flex items-center gap-4">
-            <div className="flex items-center gap-1.5 text-xs text-zinc-300">
-              <Clock className="h-3.5 w-3.5 text-amber-400" />
-              <span>{dateString}</span>
-              <span className="font-mono text-amber-300">{timeString}</span>
+            <div className="flex items-center gap-4">
+              <Waveform active={voiceState !== "ready"} />
+              <div className="text-right">
+                <div className="font-hud flex items-center justify-end gap-1.5 text-sm tracking-wider text-amber-300">
+                  <Clock className="h-3.5 w-3.5 text-amber-400" />
+                  <span>{timeString}</span>
+                </div>
+                <p className="font-mono-hud text-[10px] uppercase tracking-[0.18em] text-zinc-400">
+                  {dateString}
+                </p>
+              </div>
+              <span
+                className={`font-mono-hud rounded border px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.2em] ${
+                  voiceState === "listening"
+                    ? "border-amber-300 bg-amber-400/20 text-amber-200 shadow-[0_0_14px_rgba(245,158,11,0.45)]"
+                    : voiceState === "thinking"
+                    ? "border-amber-400/60 bg-amber-500/15 text-amber-300"
+                    : "border-amber-500/35 bg-amber-500/10 text-amber-400"
+                }`}
+              >
+                {voiceState}
+              </span>
             </div>
-            <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px] font-medium uppercase tracking-wider text-amber-300">
-              {voiceState}
-            </span>
-          </div>
-        </header>
+          </header>
+        </HudCard>
 
         {/* Main Grid */}
         <div className="grid gap-4 lg:grid-cols-12">
           {/* Left Column */}
           <div className="space-y-4 lg:col-span-5">
-            {/* Priority Inbox & Alerts */}
-            <section className="rounded-2xl border border-amber-500/20 bg-[#11151d]/90 p-4">
-              <div className="mb-3 flex items-center justify-between">
+            {/* Priority Inbox */}
+            <HudCard className="p-4">
+              <div className="mb-3 flex items-center justify-between border-b border-amber-500/15 pb-2">
                 <div className="flex items-center gap-2">
                   <Mail className="h-4 w-4 text-amber-400" />
-                  <h2 className="text-sm font-semibold text-amber-100">
+                  <h2 className="font-hud text-xs font-semibold uppercase tracking-[0.16em] text-amber-300">
                     Priority Inbox ({openAlertCount})
                   </h2>
                 </div>
-                <span className="text-[10px] text-zinc-500">Snapshot</span>
+                <span className="font-mono-hud text-[9px] uppercase tracking-widest text-zinc-500">
+                  Snapshot
+                </span>
               </div>
 
               <div className="space-y-2">
@@ -277,10 +380,10 @@ export default function App() {
                   return (
                     <div
                       key={alert.id}
-                      className={`rounded-xl border transition ${
+                      className={`rounded-lg border transition ${
                         alert.done
-                          ? "border-zinc-800 bg-zinc-900/40 opacity-60"
-                          : "border-amber-500/15 bg-black/30"
+                          ? "border-zinc-800 bg-zinc-900/30 opacity-50"
+                          : "border-amber-500/20 bg-black/40 hover:border-amber-400/40"
                       }`}
                     >
                       <div className="flex items-center gap-2 p-2.5">
@@ -305,20 +408,26 @@ export default function App() {
                           className="flex flex-1 items-center justify-between text-left"
                         >
                           <div>
-                            <p className={`text-xs font-medium ${alert.done ? "line-through text-zinc-500" : "text-zinc-100"}`}>
+                            <p
+                              className={`text-xs font-medium ${
+                                alert.done ? "line-through text-zinc-500" : "text-amber-50"
+                              }`}
+                            >
                               {alert.title}
                             </p>
-                            <span className="text-[10px] text-amber-400/80">{alert.tag}</span>
+                            <span className="font-mono-hud text-[9px] tracking-[0.18em] text-amber-400/80">
+                              {alert.tag}
+                            </span>
                           </div>
                           {isOpen ? (
-                            <ChevronUp className="h-3.5 w-3.5 text-zinc-500" />
+                            <ChevronUp className="h-3.5 w-3.5 text-amber-400/70" />
                           ) : (
                             <ChevronDown className="h-3.5 w-3.5 text-zinc-500" />
                           )}
                         </button>
                       </div>
                       {isOpen && (
-                        <p className="border-t border-zinc-800/80 px-3 py-2 text-xs leading-relaxed text-zinc-400">
+                        <p className="border-t border-amber-500/10 px-3 py-2 text-xs leading-relaxed text-zinc-300/90">
                           {alert.summary}
                         </p>
                       )}
@@ -326,32 +435,37 @@ export default function App() {
                   );
                 })}
               </div>
-            </section>
+            </HudCard>
 
             {/* Weekly Learning & Fitness */}
-            <section className="rounded-2xl border border-amber-500/20 bg-[#11151d]/90 p-4">
-              <h2 className="mb-3 text-sm font-semibold text-amber-100">
-                Learning & Fitness
-              </h2>
+            <HudCard className="p-4">
+              <div className="mb-3 border-b border-amber-500/15 pb-2">
+                <h2 className="font-hud text-xs font-semibold uppercase tracking-[0.16em] text-amber-300">
+                  Learning & Fitness
+                </h2>
+              </div>
 
               <div className="space-y-3">
                 {/* AWS */}
-                <div className="rounded-xl border border-zinc-800 bg-black/30 p-3">
+                <div className="rounded-lg border border-amber-500/15 bg-black/40 p-3">
                   <div className="mb-2 flex items-center justify-between">
-                    <span className="flex items-center gap-1.5 text-xs text-zinc-200">
+                    <span className="flex items-center gap-1.5 text-xs text-amber-50">
                       <BookOpen className="h-3.5 w-3.5 text-amber-400" />
-                      AWS Security ({awsSessions}/3 this week)
+                      AWS Security
+                      <span className="font-mono-hud text-[11px] text-amber-400">
+                        {awsSessions}/3
+                      </span>
                     </span>
                     <div className="flex items-center gap-1">
                       <button
                         onClick={() => setAwsSessions((v) => Math.max(0, v - 1))}
-                        className="rounded border border-zinc-700 px-1.5 text-xs text-zinc-300 hover:border-amber-400"
+                        className="font-mono-hud rounded border border-zinc-700 px-2 text-xs text-zinc-300 hover:border-amber-400"
                       >
                         -
                       </button>
                       <button
                         onClick={() => setAwsSessions((v) => Math.min(3, v + 1))}
-                        className="rounded border border-amber-500/40 bg-amber-500/10 px-1.5 text-xs text-amber-300 hover:bg-amber-500/20"
+                        className="font-mono-hud rounded border border-amber-500/40 bg-amber-500/15 px-2 text-xs text-amber-300 hover:bg-amber-500/25"
                       >
                         +
                       </button>
@@ -359,7 +473,7 @@ export default function App() {
                   </div>
                   <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
                     <div
-                      className="h-full bg-amber-400 transition-all"
+                      className="h-full bg-gradient-to-r from-amber-500 to-amber-300 shadow-[0_0_12px_rgba(245,158,11,0.7)] transition-all"
                       style={{ width: `${(awsSessions / 3) * 100}%` }}
                     />
                   </div>
@@ -369,64 +483,75 @@ export default function App() {
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     onClick={() => setWhoopChecked((v) => !v)}
-                    className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs transition ${
+                    className={`font-mono-hud flex items-center justify-between rounded-lg border px-3 py-2 text-[11px] uppercase tracking-wider transition ${
                       whoopChecked
-                        ? "border-amber-400 bg-amber-500/15 text-amber-200"
-                        : "border-zinc-800 bg-black/30 text-zinc-400 hover:border-zinc-700"
+                        ? "border-amber-400 bg-amber-500/20 text-amber-200 shadow-[0_0_14px_rgba(245,158,11,0.2)]"
+                        : "border-zinc-800 bg-black/40 text-zinc-400 hover:border-amber-500/40"
                     }`}
                   >
-                    <span>WHOOP Check</span>
-                    {whoopChecked ? <CheckCircle2 className="h-3.5 w-3.5" /> : <Circle className="h-3.5 w-3.5" />}
+                    <span>WHOOP</span>
+                    {whoopChecked ? (
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                    ) : (
+                      <Circle className="h-3.5 w-3.5" />
+                    )}
                   </button>
                   <button
                     onClick={() => setGymDone((v) => !v)}
-                    className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs transition ${
+                    className={`font-mono-hud flex items-center justify-between rounded-lg border px-3 py-2 text-[11px] uppercase tracking-wider transition ${
                       gymDone
-                        ? "border-amber-400 bg-amber-500/15 text-amber-200"
-                        : "border-zinc-800 bg-black/30 text-zinc-400 hover:border-zinc-700"
+                        ? "border-amber-400 bg-amber-500/20 text-amber-200 shadow-[0_0_14px_rgba(245,158,11,0.2)]"
+                        : "border-zinc-800 bg-black/40 text-zinc-400 hover:border-amber-500/40"
                     }`}
                   >
                     <span className="flex items-center gap-1">
                       <Dumbbell className="h-3.5 w-3.5" />
-                      Workout
+                      Gym
                     </span>
-                    {gymDone ? <CheckCircle2 className="h-3.5 w-3.5" /> : <Circle className="h-3.5 w-3.5" />}
+                    {gymDone ? (
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                    ) : (
+                      <Circle className="h-3.5 w-3.5" />
+                    )}
                   </button>
                 </div>
 
                 {/* Duolingo */}
-                <div className="flex items-center justify-between rounded-xl border border-zinc-800 bg-black/30 px-3 py-2">
-                  <span className="flex items-center gap-1.5 text-xs text-zinc-200">
+                <div className="flex items-center justify-between rounded-lg border border-amber-500/15 bg-black/40 px-3 py-2">
+                  <span className="flex items-center gap-1.5 text-xs text-amber-50">
                     <Flame className="h-3.5 w-3.5 text-amber-400" />
-                    Duolingo 2027 Streak: {duolingoStreak} days
+                    Duolingo 2027
+                    <span className="font-mono-hud text-amber-300">
+                      {duolingoStreak}d
+                    </span>
                   </span>
                   <button
                     onClick={() => setDuolingoStreak((s) => s + 1)}
-                    className="rounded border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] text-amber-300 hover:bg-amber-500/20"
+                    className="font-mono-hud rounded border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 text-[10px] uppercase tracking-wider text-amber-300 hover:bg-amber-500/25"
                   >
                     +1 Day
                   </button>
                 </div>
               </div>
-            </section>
+            </HudCard>
           </div>
 
           {/* Right Column */}
           <div className="flex flex-col gap-4 lg:col-span-7">
             {/* Tasks */}
-            <section className="rounded-2xl border border-amber-500/20 bg-[#11151d]/90 p-4">
-              <div className="mb-3 flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-amber-100">
+            <HudCard className="p-4">
+              <div className="mb-3 flex items-center justify-between border-b border-amber-500/15 pb-2">
+                <h2 className="font-hud text-xs font-semibold uppercase tracking-[0.16em] text-amber-300">
                   Tasks ({openTaskCount} open)
                 </h2>
-                <div className="flex gap-1 text-[11px]">
+                <div className="font-mono-hud flex gap-1 text-[10px] uppercase tracking-wider">
                   {["all", "open", "done"].map((f) => (
                     <button
                       key={f}
                       onClick={() => setTaskFilter(f)}
-                      className={`rounded-md px-2 py-0.5 capitalize ${
+                      className={`rounded px-2 py-0.5 transition ${
                         taskFilter === f
-                          ? "bg-amber-500/20 text-amber-300"
+                          ? "border border-amber-500/40 bg-amber-500/20 text-amber-300"
                           : "text-zinc-500 hover:text-zinc-300"
                       }`}
                     >
@@ -448,11 +573,11 @@ export default function App() {
                   value={newTask}
                   onChange={(e) => setNewTask(e.target.value)}
                   placeholder="Add a task..."
-                  className="flex-1 rounded-xl border border-zinc-800 bg-black/40 px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 focus:border-amber-500/60 focus:outline-none"
+                  className="flex-1 rounded-lg border border-amber-500/20 bg-black/50 px-3 py-2 text-xs text-amber-50 placeholder-zinc-500 focus:border-amber-400 focus:outline-none"
                 />
                 <button
                   type="submit"
-                  className="flex items-center gap-1 rounded-xl bg-amber-500 px-3 py-2 text-xs font-semibold text-black hover:bg-amber-400"
+                  className="font-mono-hud flex items-center gap-1 rounded-lg bg-amber-500 px-3 py-2 text-[11px] font-semibold uppercase tracking-wider text-black shadow-[0_0_16px_rgba(245,158,11,0.35)] hover:bg-amber-400"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   Add
@@ -463,7 +588,7 @@ export default function App() {
                 {filteredTasks.map((task) => (
                   <div
                     key={task.id}
-                    className="flex items-center justify-between rounded-xl border border-zinc-800/80 bg-black/30 px-3 py-2"
+                    className="flex items-center justify-between rounded-lg border border-amber-500/15 bg-black/40 px-3 py-2 hover:border-amber-500/35"
                   >
                     <button
                       onClick={() => toggleTask(task.id)}
@@ -476,7 +601,7 @@ export default function App() {
                       )}
                       <span
                         className={`text-xs ${
-                          task.done ? "line-through text-zinc-500" : "text-zinc-200"
+                          task.done ? "line-through text-zinc-500" : "text-amber-50/90"
                         }`}
                       >
                         {task.text}
@@ -491,11 +616,11 @@ export default function App() {
                   </div>
                 ))}
               </div>
-            </section>
+            </HudCard>
 
             {/* FRIDAY Console */}
-            <section className="flex flex-1 flex-col rounded-2xl border border-amber-500/20 bg-[#11151d]/90 p-4">
-              <div className="mb-3 flex flex-wrap gap-1.5">
+            <HudCard className="flex flex-1 flex-col p-4">
+              <div className="mb-3 flex flex-wrap gap-1.5 border-b border-amber-500/15 pb-3">
                 {[
                   "What's on my plate?",
                   "Draft WHOOP reply",
@@ -504,7 +629,7 @@ export default function App() {
                   <button
                     key={chip}
                     onClick={() => runCommand(chip)}
-                    className="rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-[11px] text-amber-300 hover:bg-amber-500/20"
+                    className="font-mono-hud rounded border border-amber-500/35 bg-amber-500/10 px-2.5 py-1 text-[10px] uppercase tracking-wider text-amber-300 transition hover:border-amber-400 hover:bg-amber-500/20 hover:shadow-[0_0_12px_rgba(245,158,11,0.25)]"
                   >
                     {chip}
                   </button>
@@ -515,10 +640,10 @@ export default function App() {
                 {messages.map((m, idx) => (
                   <div
                     key={idx}
-                    className={`rounded-xl px-3 py-2 text-xs leading-relaxed whitespace-pre-wrap ${
+                    className={`rounded-lg px-3 py-2 text-xs leading-relaxed whitespace-pre-wrap ${
                       m.role === "user"
-                        ? "ml-8 border border-amber-500/30 bg-amber-500/10 text-amber-100"
-                        : "mr-4 border border-zinc-800 bg-black/40 text-zinc-200"
+                        ? "ml-8 border border-amber-400/40 bg-amber-500/15 text-amber-100"
+                        : "mr-4 border border-amber-500/15 bg-black/50 text-zinc-200"
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
@@ -526,7 +651,7 @@ export default function App() {
                       {m.copyText && (
                         <button
                           onClick={() => handleCopy(m.copyText, idx)}
-                          className="shrink-0 rounded-md border border-amber-500/30 p-1 text-amber-300 hover:bg-amber-500/20"
+                          className="shrink-0 rounded border border-amber-500/35 p-1 text-amber-300 hover:bg-amber-500/20"
                           title="Copy draft"
                         >
                           {copiedId === idx ? (
@@ -552,10 +677,10 @@ export default function App() {
                 <button
                   type="button"
                   onClick={toggleVoice}
-                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition ${
+                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition ${
                     voiceState === "listening"
-                      ? "border-amber-400 bg-amber-500 text-black"
-                      : "border-amber-500/30 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20"
+                      ? "border-amber-300 bg-amber-400 text-black shadow-[0_0_18px_rgba(245,158,11,0.7)]"
+                      : "border-amber-500/35 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20"
                   }`}
                   title="Voice command"
                 >
@@ -570,16 +695,16 @@ export default function App() {
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   placeholder="Ask FRIDAY or type 'Add task: ...'"
-                  className="flex-1 rounded-xl border border-zinc-800 bg-black/40 px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 focus:border-amber-500/60 focus:outline-none"
+                  className="flex-1 rounded-lg border border-amber-500/20 bg-black/50 px-3 py-2 text-xs text-amber-50 placeholder-zinc-500 focus:border-amber-400 focus:outline-none"
                 />
                 <button
                   type="submit"
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500 text-black hover:bg-amber-400"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-amber-500 text-black shadow-[0_0_16px_rgba(245,158,11,0.35)] hover:bg-amber-400"
                 >
                   <Send className="h-4 w-4" />
                 </button>
               </form>
-            </section>
+            </HudCard>
           </div>
         </div>
       </div>

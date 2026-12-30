@@ -4,9 +4,58 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>FRIDAY Hub</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Orbitron:wght@500;700&display=swap"
+      rel="stylesheet"
+    />
     <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+      body {
+        background-color: #05070b;
+        font-family: "Inter", sans-serif;
+      }
+      .font-hud {
+        font-family: "Orbitron", sans-serif;
+      }
+      .font-mono-hud {
+        font-family: "JetBrains Mono", monospace;
+      }
+      .hud-grid {
+        background-image:
+          linear-gradient(to right, rgba(245, 158, 11, 0.055) 1px, transparent 1px),
+          linear-gradient(to bottom, rgba(245, 158, 11, 0.055) 1px, transparent 1px);
+        background-size: 36px 36px;
+      }
+      .hud-scanlines {
+        background: repeating-linear-gradient(
+          to bottom,
+          rgba(255, 255, 255, 0.015) 0px,
+          rgba(255, 255, 255, 0.015) 1px,
+          transparent 1px,
+          transparent 4px
+        );
+      }
+      @keyframes spin-slow {
+        from { transform: rotate(0deg); }
+        to { transform: rotate(360deg); }
+      }
+      @keyframes spin-reverse {
+        from { transform: rotate(360deg); }
+        to { transform: rotate(0deg); }
+      }
+      @keyframes wave {
+        0%, 100% { transform: scaleY(0.35); opacity: 0.55; }
+        50% { transform: scaleY(1); opacity: 1; }
+      }
+      .animate-spin-slow { animation: spin-slow 18s linear infinite; }
+      .animate-spin-fast { animation: spin-slow 2.2s linear infinite; }
+      .animate-spin-rev { animation: spin-reverse 11s linear infinite; }
+      .animate-wave { animation: wave 0.9s ease-in-out infinite; }
+    </style>
   </head>
-  <body class="bg-[#0a0c10]">
+  <body class="bg-[#05070b] text-amber-50">
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
