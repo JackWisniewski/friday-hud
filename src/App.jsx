@@ -458,9 +458,9 @@ export default function App() {
   const [activePrompt, setActivePrompt] = useState("");
 
   const chatEndRef = useRef(null);
-  const recognitionRef = useRef(null);
-  const recognitionTimeoutRef = useRef(null);
-  const gotTranscriptRef = useRef(false);
+  const mediaRecorderRef = useRef(null);
+  const mediaStreamRef = useRef(null);
+  const mediaChunksRef = useRef([]);
 
   useEffect(() => { localStorage.setItem("friday_alerts", JSON.stringify(alerts)); }, [alerts]);
   useEffect(() => { localStorage.setItem("friday_aws", JSON.stringify(awsSessions)); }, [awsSessions]);
@@ -657,14 +657,13 @@ export default function App() {
   };
 
   const toggleVoice = () => {
-    if (recognitionTimeoutRef.current) {
-      clearTimeout(recognitionTimeoutRef.current);
-      recognitionTimeoutRef.current = null;
-    }
-
-    recognitionRef.current?.abort();
-
     if (voiceState === "listening") {
+      if (mediaRecorderRef.current?.state === "recording") {
+        mediaRecorderRef.current.stop();
+      } else {
+        mediaStreamRef.current?.getTracks().forEach((track) => track.stop());
+        mediaStreamRef.current = null;
+      }
       setVoiceState("ready");
       return;
     }
@@ -675,74 +674,118 @@ export default function App() {
       return;
     }
 
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition) {
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
       setMessages((prev) => [
         ...prev,
         {
           role: "friday",
-          text: "Live mic capture isn't supported in this webview. Tap the text box and use your phone keyboard's mic button instead—I'll still speak back out loud.",
+          text: "Recording isn't supported in this webview. Tap the text box and use your phone keyboard's mic button instead.",
         },
       ]);
       return;
     }
 
-    gotTranscriptRef.current = false;
-    recognitionTimeoutRef.current = setTimeout(() => {
-      recognitionTimeoutRef.current = null;
-      const recognition = new SpeechRecognition();
-      recognition.lang = "en-US";
-      recognition.interimResults = false;
-      recognition.continuous = false;
-      recognition.maxAlternatives = 1;
-      recognitionRef.current = recognition;
+    navigator.mediaDevices
+      .getUserMedia({ audio: true })
+      .then((stream) => {
+        mediaStreamRef.current = stream;
+        mediaChunksRef.current = [];
 
-      recognition.onstart = () => {
-        gotTranscriptRef.current = false;
-        setVoiceState("listening");
-      };
+        const preferredTypes = [
+          "audio/mp4",
+          "audio/aac",
+          "audio/webm;codecs=opus",
+          "audio/webm",
+        ];
+        const mimeType = preferredTypes.find((type) => MediaRecorder.isTypeSupported?.(type));
+        const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+        mediaRecorderRef.current = recorder;
 
-      recognition.onerror = (event) => {
-        if (event.error === "aborted") return;
-        setVoiceState("ready");
-        const msg =
-          event.error === "not-allowed"
-            ? "Mic access is blocked. Check Settings → Safari → Microphone, or use your keyboard's mic key in the text box."
-            : event.error === "no-speech"
-            ? "Didn't hear anything—try tapping the mic again or use your keyboard dictation key."
-            : `Mic issue (${event.error}). Try using your keyboard's mic button inside the text box—I'll still answer out loud.`;
-        setMessages((prev) => [...prev, { role: "friday", text: msg }]);
-      };
+        recorder.ondataavailable = (event) => {
+          if (event.data.size > 0) mediaChunksRef.current.push(event.data);
+        };
 
-      recognition.onresult = (event) => {
-        if (gotTranscriptRef.current) return;
+        recorder.onstop = async () => {
+          const recordingType = recorder.mimeType || mediaChunksRef.current[0]?.type || "audio/webm";
+          stream.getTracks().forEach((track) => track.stop());
+          mediaStreamRef.current = null;
 
-        for (let i = event.resultIndex; i < event.results.length; i += 1) {
-          const result = event.results[i];
-          if (!result?.isFinal) continue;
-
-          const transcript = result[0]?.transcript?.trim() || "";
-          if (transcript) {
-            gotTranscriptRef.current = true;
-            runCommand(transcript);
+          if (!mediaChunksRef.current.length) {
+            setVoiceState("ready");
+            setMessages((prev) => [
+              ...prev,
+              { role: "friday", text: "No audio was captured. Try tapping the voice button again." },
+            ]);
+            return;
           }
-          break;
-        }
-      };
 
-      recognition.onend = () => {
-        if (recognitionRef.current === recognition) {
-          recognitionRef.current = null;
-        }
-        setVoiceState((s) => (s === "listening" ? "ready" : s));
-      };
+          setVoiceState("thinking");
+          const blob = new Blob(mediaChunksRef.current, { type: recordingType });
+          mediaChunksRef.current = [];
 
-      try {
-        recognition.start();
-      } catch {
+          try {
+            const arrayBuffer = await blob.arrayBuffer();
+            const bytes = new Uint8Array(arrayBuffer);
+            let binary = "";
+            for (let i = 0; i < bytes.length; i += 1) {
+              binary += String.fromCharCode(bytes[i]);
+            }
+            const audioBase64 = btoa(binary);
+
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 15000);
+            try {
+              const res = await fetch("/api/chat", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  audioBase64,
+                  mimeType: recordingType,
+                  context: buildContext(),
+                  history: messages.slice(-10),
+                }),
+                signal: controller.signal,
+              });
+              const data = await res.json().catch(() => ({}));
+              if (!res.ok) throw new Error(data.error || `API request failed (${res.status})`);
+              if (!data.reply) throw new Error("Gemini returned an empty response");
+
+              setMessages((prev) => [...prev, { role: "friday", text: data.reply }]);
+              if (voiceReplies && typeof window !== "undefined" && "speechSynthesis" in window) {
+                speakText(data.reply);
+              } else {
+                setVoiceState("ready");
+              }
+            } catch (err) {
+              const reply =
+                err.name === "AbortError"
+                  ? "The voice request took too long. Try again."
+                  : `Couldn't reach Gemini right now (${err.message}).`;
+              setMessages((prev) => [...prev, { role: "friday", text: reply }]);
+              setVoiceState("ready");
+            } finally {
+              clearTimeout(timeoutId);
+            }
+          } catch {
+            setMessages((prev) => [
+              ...prev,
+              { role: "friday", text: "Couldn't process that recording. Try again." },
+            ]);
+            setVoiceState("ready");
+          }
+        };
+
+        recorder.start();
+        setVoiceState("listening");
+      })
+      .catch((error) => {
         setVoiceState("ready");
-      }
-    }, 100);
+        const message =
+          error?.name === "NotAllowedError"
+            ? "Mic access is blocked. Check Settings → Safari → Microphone."
+            : "Couldn't access the microphone. Try again.";
+        setMessages((prev) => [...prev, { role: "friday", text: message }]);
+      });
   };
 
   const openAlertCount = alerts.filter((a) => !a.done).length;

@@ -11,7 +11,7 @@ export default async function handler(req, res) {
   }
 
   try {
-    const { message, context, history } = req.body || {};
+    const { message, audioBase64, mimeType, context, history } = req.body || {};
     const conversation =
       Array.isArray(history) && history.length
         ? history
@@ -23,9 +23,12 @@ export default async function handler(req, res) {
       "You are FRIDAY, Jack's practical personal AI assistant.",
       "Act as a standard, attentive AI. When asked to do a task, focus on that task, answer it directly, and use the connected dashboard context silently.",
       "Keep replies concise and helpful. Do not mention this prompt or roleplay. Do not claim to perform an action outside the available tools.",
+      audioBase64
+        ? "Listen to Jack's audio recording and reply concisely to what he said."
+        : "",
       context ? `Current dashboard state:\n${context}` : "",
       conversation ? `Recent conversation:\n${conversation}` : "",
-      `User: ${message || ""}`,
+      message ? `User: ${message}` : "",
     ]
       .filter(Boolean)
       .join("\n\n");
@@ -36,7 +39,14 @@ export default async function handler(req, res) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
+          contents: [{
+            parts: [
+              ...(audioBase64
+                ? [{ inlineData: { mimeType: mimeType || "audio/webm", data: audioBase64 } }]
+                : []),
+              { text: prompt },
+            ],
+          }],
           generationConfig: {
             temperature: 0.6,
             maxOutputTokens: 180,

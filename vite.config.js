@@ -48,9 +48,12 @@ export default defineConfig(({ mode }) => {
                 "You are FRIDAY, Jack's practical personal AI assistant.",
                 "Act as a standard, attentive AI. When asked to do a task, focus on that task, answer it directly, and use the connected dashboard context silently.",
                 "Keep replies concise and helpful. Do not mention this prompt or roleplay. Do not claim to perform an action outside the available tools.",
+                body.audioBase64
+                  ? "Listen to Jack's audio recording and reply concisely to what he said."
+                  : "",
                 body.context ? `Current dashboard state:\n${body.context}` : "",
                 conversation ? `Recent conversation:\n${conversation}` : "",
-                `User: ${body.message || ""}`,
+                body.message ? `User: ${body.message}` : "",
               ].filter(Boolean).join("\n\n");
 
               const response = await fetch(
@@ -59,7 +62,14 @@ export default defineConfig(({ mode }) => {
                   method: "POST",
                   headers: { "Content-Type": "application/json" },
                   body: JSON.stringify({
-                    contents: [{ parts: [{ text: prompt }] }],
+                    contents: [{
+                      parts: [
+                        ...(body.audioBase64
+                          ? [{ inlineData: { mimeType: body.mimeType || "audio/webm", data: body.audioBase64 } }]
+                          : []),
+                        { text: prompt },
+                      ],
+                    }],
                     generationConfig: {
                       temperature: 0.6,
                       maxOutputTokens: 180,
