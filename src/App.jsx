@@ -49,7 +49,7 @@ const INITIAL_TASKS = [
   { id: 1, text: "Reply to WHOOP Support on tier", done: false },
   { id: 2, text: "Organize Gmail labels (Banking, Orders, Career, Learning)", done: false },
   { id: 3, text: "Complete weekly AWS security check-in", done: false },
-  { id: 4, text: "Add FRIDAY Hub to phone Home Screen", done: false },
+  { id: 4, text: "Test live Gemini chat on phone", done: false },
 ];
 
 const WHOOP_DRAFT = `Hi Áine,
@@ -58,6 +58,15 @@ Thanks for following up. I went ahead and completed the WHOOP One order ($216.41
 
 Thanks,
 Jack`;
+
+function loadSaved(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch {
+    return fallback;
+  }
+}
 
 function HudCard({ children, className = "" }) {
   return (
@@ -153,22 +162,22 @@ function Waveform({ active }) {
 
 export default function App() {
   const [now, setNow] = useState(new Date());
-  const [alerts, setAlerts] = useState(INITIAL_ALERTS);
+  const [alerts, setAlerts] = useState(() => loadSaved("friday_alerts", INITIAL_ALERTS));
   const [expandedAlert, setExpandedAlert] = useState("whoop-support");
 
-  const [awsSessions, setAwsSessions] = useState(1);
-  const [whoopChecked, setWhoopChecked] = useState(false);
-  const [gymDone, setGymDone] = useState(false);
-  const [duolingoStreak, setDuolingoStreak] = useState(0);
+  const [awsSessions, setAwsSessions] = useState(() => loadSaved("friday_aws", 1));
+  const [whoopChecked, setWhoopChecked] = useState(() => loadSaved("friday_whoop", false));
+  const [gymDone, setGymDone] = useState(() => loadSaved("friday_gym", false));
+  const [duolingoStreak, setDuolingoStreak] = useState(() => loadSaved("friday_duo", 0));
 
-  const [tasks, setTasks] = useState(INITIAL_TASKS);
+  const [tasks, setTasks] = useState(() => loadSaved("friday_tasks", INITIAL_TASKS));
   const [newTask, setNewTask] = useState("");
   const [taskFilter, setTaskFilter] = useState("all");
 
   const [messages, setMessages] = useState([
     {
       role: "friday",
-      text: "Hey Jack. FRIDAY is online. Tap the amber ring to speak, ask what's on your plate, draft your WHOOP reply, or type 'Add task: ...'.",
+      text: "Hey Jack. FRIDAY is live with Gemini connected and auto-save on. Ask me anything, tap the amber ring to speak, or type 'Add task: ...'.",
     },
   ]);
   const [input, setInput] = useState("");
@@ -177,6 +186,14 @@ export default function App() {
 
   const chatEndRef = useRef(null);
   const recognitionRef = useRef(null);
+
+  // Auto-save state to device storage
+  useEffect(() => { localStorage.setItem("friday_alerts", JSON.stringify(alerts)); }, [alerts]);
+  useEffect(() => { localStorage.setItem("friday_aws", JSON.stringify(awsSessions)); }, [awsSessions]);
+  useEffect(() => { localStorage.setItem("friday_whoop", JSON.stringify(whoopChecked)); }, [whoopChecked]);
+  useEffect(() => { localStorage.setItem("friday_gym", JSON.stringify(gymDone)); }, [gymDone]);
+  useEffect(() => { localStorage.setItem("friday_duo", JSON.stringify(duolingoStreak)); }, [duolingoStreak]);
+  useEffect(() => { localStorage.setItem("friday_tasks", JSON.stringify(tasks)); }, [tasks]);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 1000);
@@ -228,45 +245,68 @@ export default function App() {
     return true;
   });
 
-  const runCommand = (rawText) => {
+  const buildContext = () => {
+    const openAlerts = alerts.filter((a) => !a.done).map((a) => `- ${a.title}: ${a.summary}`);
+    const openTasks = tasks.filter((t) => !t.done).map((t) => `- ${t.text}`);
+    return [
+      `Location/Time: West Seneca, NY (${dateString} ${timeString})`,
+      `AWS Security sessions this week: ${awsSessions}/3`,
+      `WHOOP checked today: ${whoopChecked ? "yes" : "no"}, Workout done: ${gymDone ? "yes" : "no"}, Duolingo streak: ${duolingoStreak} days`,
+      `Open inbox alerts:\n${openAlerts.join("\n") || "None"}`,
+      `Open tasks:\n${openTasks.join("\n") || "None"}`,
+    ].join("\n");
+  };
+
+  const runCommand = async (rawText) => {
     const query = rawText.trim();
     if (!query) return;
 
     setMessages((prev) => [...prev, { role: "user", text: query }]);
     setInput("");
-    setVoiceState("thinking");
+    const lower = query.toLowerCase();
 
-    setTimeout(() => {
-      const lower = query.toLowerCase();
-      let reply = "";
-      let copyText = null;
-
-      if (lower.startsWith("add task:") || lower.startsWith("add:")) {
-        const taskText = query.split(":").slice(1).join(":").trim();
-        if (taskText) {
-          addTask(taskText);
-          reply = `Added "${taskText}" to your task list.`;
-        } else {
-          reply = "Tell me what you want to add after the colon, like: Add task: Call dentist";
-        }
-      } else if (lower.includes("whoop") || lower.includes("draft")) {
-        reply = WHOOP_DRAFT;
-        copyText = WHOOP_DRAFT;
-      } else if (lower.includes("plate") || lower.includes("status") || lower.includes("today")) {
-        const openTasks = tasks.filter((t) => !t.done).length;
-        const openAlerts = alerts.filter((a) => !a.done).length;
-        reply = `You've got ${openAlerts} open inbox alerts and ${openTasks} open tasks. Top item is replying to WHOOP Support so the $259.91 retry gets closed out.`;
-      } else if (lower.includes("aws") || lower.includes("study")) {
-        reply =
-          "Quick AWS security plan for this week:\n1. Review IAM least-privilege policies (20 min)\n2. Walk through CloudTrail + GuardDuty basics (25 min)\n3. Log a session in your tracker.";
+    // Instant local task add
+    if (lower.startsWith("add task:") || lower.startsWith("add:")) {
+      const taskText = query.split(":").slice(1).join(":").trim();
+      if (taskText) {
+        addTask(taskText);
+        setMessages((prev) => [...prev, { role: "friday", text: `Added "${taskText}" to your task list.` }]);
       } else {
-        reply =
-          "Running in local mode right now. Next step is connecting the Gemini API backend so I can answer anything live—for now try 'What's on my plate?', 'Draft WHOOP reply', 'AWS study plan', or 'Add task: ...'.";
+        setMessages((prev) => [...prev, { role: "friday", text: "Tell me what to add after the colon, like: Add task: Call dentist" }]);
       }
+      return;
+    }
 
-      setMessages((prev) => [...prev, { role: "friday", text: reply, copyText }]);
+    // Instant WHOOP draft with copy button
+    if (lower === "draft whoop reply") {
+      setMessages((prev) => [...prev, { role: "friday", text: WHOOP_DRAFT, copyText: WHOOP_DRAFT }]);
+      return;
+    }
+
+    // Live Gemini backend call
+    setVoiceState("thinking");
+    try {
+      const res = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: query, context: buildContext() }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "API request failed");
+      }
+      setMessages((prev) => [...prev, { role: "friday", text: data.reply }]);
+    } catch (err) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          role: "friday",
+          text: `Couldn't reach Gemini right now (${err.message}). Make sure GEMINI_API_KEY is saved in Vercel and redeployed.`,
+        },
+      ]);
+    } finally {
       setVoiceState("ready");
-    }, 380);
+    }
   };
 
   const toggleVoice = () => {
@@ -309,13 +349,11 @@ export default function App() {
 
   return (
     <div className="relative min-h-screen overflow-x-hidden bg-[#05070b] text-amber-50 selection:bg-amber-500/30">
-      {/* Blueprint grid + radial glow + scanlines */}
       <div className="hud-grid pointer-events-none fixed inset-0" />
       <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(circle_at_50%_0%,rgba(245,158,11,0.16),transparent_48%)]" />
       <div className="hud-scanlines pointer-events-none fixed inset-0" />
 
       <div className="relative mx-auto max-w-5xl px-4 py-5 sm:px-6">
-        {/* Top Bar with Holographic Voice Core */}
         <HudCard className="mb-5 px-4 py-3 sm:px-5">
           <header className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-4">
@@ -356,11 +394,8 @@ export default function App() {
           </header>
         </HudCard>
 
-        {/* Main Grid */}
         <div className="grid gap-4 lg:grid-cols-12">
-          {/* Left Column */}
           <div className="space-y-4 lg:col-span-5">
-            {/* Priority Inbox */}
             <HudCard className="p-4">
               <div className="mb-3 flex items-center justify-between border-b border-amber-500/15 pb-2">
                 <div className="flex items-center gap-2">
@@ -437,7 +472,6 @@ export default function App() {
               </div>
             </HudCard>
 
-            {/* Weekly Learning & Fitness */}
             <HudCard className="p-4">
               <div className="mb-3 border-b border-amber-500/15 pb-2">
                 <h2 className="font-hud text-xs font-semibold uppercase tracking-[0.16em] text-amber-300">
@@ -446,7 +480,6 @@ export default function App() {
               </div>
 
               <div className="space-y-3">
-                {/* AWS */}
                 <div className="rounded-lg border border-amber-500/15 bg-black/40 p-3">
                   <div className="mb-2 flex items-center justify-between">
                     <span className="flex items-center gap-1.5 text-xs text-amber-50">
@@ -479,7 +512,6 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* WHOOP & Gym */}
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     onClick={() => setWhoopChecked((v) => !v)}
@@ -516,7 +548,6 @@ export default function App() {
                   </button>
                 </div>
 
-                {/* Duolingo */}
                 <div className="flex items-center justify-between rounded-lg border border-amber-500/15 bg-black/40 px-3 py-2">
                   <span className="flex items-center gap-1.5 text-xs text-amber-50">
                     <Flame className="h-3.5 w-3.5 text-amber-400" />
@@ -536,9 +567,7 @@ export default function App() {
             </HudCard>
           </div>
 
-          {/* Right Column */}
           <div className="flex flex-col gap-4 lg:col-span-7">
-            {/* Tasks */}
             <HudCard className="p-4">
               <div className="mb-3 flex items-center justify-between border-b border-amber-500/15 pb-2">
                 <h2 className="font-hud text-xs font-semibold uppercase tracking-[0.16em] text-amber-300">
@@ -618,7 +647,6 @@ export default function App() {
               </div>
             </HudCard>
 
-            {/* FRIDAY Console */}
             <HudCard className="flex flex-1 flex-col p-4">
               <div className="mb-3 flex flex-wrap gap-1.5 border-b border-amber-500/15 pb-3">
                 {[
@@ -694,7 +722,7 @@ export default function App() {
                   type="text"
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
-                  placeholder="Ask FRIDAY or type 'Add task: ...'"
+                  placeholder="Ask FRIDAY anything or type 'Add task: ...'"
                   className="flex-1 rounded-lg border border-amber-500/20 bg-black/50 px-3 py-2 text-xs text-amber-50 placeholder-zinc-500 focus:border-amber-400 focus:outline-none"
                 />
                 <button
